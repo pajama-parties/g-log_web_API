@@ -1,10 +1,11 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, In, IsNull, MoreThan, type EntityManager } from 'typeorm';
 import { DevicePairingCode } from '../database/schema/entities/service/device-pairing-code.entity.js';
 import { Device } from '../database/schema/entities/service/device.entity.js';
 import { Plant } from '../database/schema/entities/service/plant.entity.js';
 import { Watering } from '../database/schema/entities/service/watering.entity.js';
+import { PhotoStorage, type UploadedPhoto } from '../community/photo-storage.js';
 import { generatePairingCode, PAIRING_CODE_TTL_SEC } from './pairing-code.js';
 import { toPotResponse } from './pot-view.js';
 import type {
@@ -13,7 +14,9 @@ import type {
   CreatePotResponse,
   PairingCodeResponse,
   PotResponse,
+  PotVisual,
   UpdatePotInput,
+  UpdateVisualInput,
 } from './pots.schemas.js';
 
 /** 물주기 계산에 쓰는 기록 기간 */
@@ -25,7 +28,12 @@ export function potNotFound() {
 
 @Injectable()
 export class PotsService {
-  constructor(@InjectDataSource() private readonly db: DataSource) {}
+  private readonly logger = new Logger(PotsService.name);
+
+  constructor(
+    @InjectDataSource() private readonly db: DataSource,
+    private readonly photos: PhotoStorage,
+  ) {}
 
   /** 내 화분 전체 (등록 순). 삭제한 화분은 빠짐 */
   async list(userId: number): Promise<PotResponse[]> {
@@ -72,6 +80,31 @@ export class PotsService {
       await this.db.getRepository(Plant).update({ id: plant.id }, changes);
     }
     return this.get(userId, potId);
+  }
+
+  /**
+   * 화분 이미지 저장 (이미지 모달의 '적용하기').
+   * - 사진을 올리면 사진으로 바꿈. 아이콘·배경색도 보냈으면 함께 저장(사진을 지웠을 때 보일 값)
+   * - 사진 없이 보내면 사진을 지우고 아이콘·배경색으로 보여 줌 (모달에서 아이콘·색을 고르면 사진이 빠지는 것과 같음)
+   * - 이전 사진 파일은 저장이 끝난 뒤 지움. 저장이 실패하면 새로 올린 사진을 지움
+   */
+  async updateVisual(userId: number, potId: number, input: UpdateVisualInput, photo: UploadedPhoto | undefined): Promise<PotVisual> {
+    const plant = await this.findOwned(this.db.manager, userId, potId);
+    const photoUrl = photo ? await this.photos.save('pots', photo) : null;
+    const changes: Partial<Plant> = { photoUrl };
+    if (input.icon !== undefined) changes.icon = input.icon;
+    if (input.color !== undefined) changes.color = input.color;
+    try {
+      await this.db.getRepository(Plant).update({ id: plant.id }, changes);
+    } catch (err) {
+      if (photoUrl) await this.photos.remove(photoUrl);
+      throw err;
+    }
+    if (plant.photoUrl && plant.photoUrl !== photoUrl) {
+      // 파일 정리 실패는 응답에 영향 주지 않음 (DB에는 이미 새 값이 저장됨)
+      await this.photos.remove(plant.photoUrl).catch((e: unknown) => this.logger.warn(`이전 화분 사진 삭제 실패: ${plant.photoUrl} (${String(e)})`));
+    }
+    return { icon: changes.icon ?? plant.icon, color: changes.color ?? plant.color, photo: photoUrl };
   }
 
   /**

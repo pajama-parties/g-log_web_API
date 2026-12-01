@@ -2,7 +2,7 @@ import type { Device } from '../database/schema/entities/service/device.entity.j
 import type { Plant } from '../database/schema/entities/service/plant.entity.js';
 import { generatePairingCode } from './pairing-code.js';
 import { growingDays, potStatus, toPotResponse, wateringSummary } from './pot-view.js';
-import { createPotSchema, updatePotSchema } from './pots.schemas.js';
+import { createPotSchema, updatePotSchema, updateVisualSchema } from './pots.schemas.js';
 
 const NOW = new Date('2026-11-25T09:00:00Z');
 const HOUR = 60 * 60 * 1000;
@@ -110,5 +110,19 @@ describe('generatePairingCode', () => {
     for (let i = 0; i < 200; i++) {
       expect(generatePairingCode()).toMatch(/^[2-9A-HJKMNP-Z]{3}-[2-9A-HJKMNP-Z]{3}$/);
     }
+  });
+});
+
+describe('updateVisualSchema (PUT /pots/{potId}/visual)', () => {
+  it('아이콘·색은 선택. 빈 문자열은 보내지 않은 것으로, 색은 소문자로 맞춤', () => {
+    expect(updateVisualSchema.parse({})).toEqual({});
+    expect(updateVisualSchema.parse({ icon: '', color: '' })).toEqual({});
+    expect(updateVisualSchema.parse({ icon: 'drop', color: '#2B8555' })).toEqual({ icon: 'drop', color: '#2b8555' });
+  });
+
+  it('모르는 아이콘이나 #RRGGBB가 아닌 색은 거부', () => {
+    expect(updateVisualSchema.safeParse({ icon: 'cactus' }).success).toBe(false);
+    expect(updateVisualSchema.safeParse({ color: 'red' }).success).toBe(false);
+    expect(updateVisualSchema.safeParse({ color: '#12345' }).success).toBe(false);
   });
 });

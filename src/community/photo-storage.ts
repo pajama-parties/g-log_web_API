@@ -38,7 +38,7 @@ export class PhotoStorage {
   }
 
   /** 저장하고 공개 주소를 돌려줌. 이미지가 아니면 400 */
-  async save(folder: 'posts', photo: UploadedPhoto): Promise<string> {
+  async save(folder: 'posts' | 'pots', photo: UploadedPhoto): Promise<string> {
     const ext = sniffImage(photo.buffer);
     if (!ext) {
       throw new BadRequestException({ code: 'INVALID_PHOTO', message: '사진은 jpg, png, gif, webp 파일만 올릴 수 있습니다.' });
