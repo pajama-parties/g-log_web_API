@@ -4,8 +4,11 @@ import { DataSource, In, IsNull, Not } from 'typeorm';
 import { DeviceCredential } from '../database/schema/entities/auth/device-credential.entity.js';
 import { DevicePairingCode } from '../database/schema/entities/service/device-pairing-code.entity.js';
 import { Device } from '../database/schema/entities/service/device.entity.js';
+import { Notification } from '../database/schema/entities/service/notification.entity.js';
 import { Plant } from '../database/schema/entities/service/plant.entity.js';
 import { SensorReading } from '../database/schema/entities/service/sensor-reading.entity.js';
+import { UserProfile } from '../database/schema/entities/service/user-profile.entity.js';
+import { moistureAlert } from './moisture-alert.js';
 import { judgeMoisture, toWholeSecond } from './moisture.js';
 import { bearerToken, generateSensorToken, hashSensorToken } from './sensor-token.js';
 import type {
@@ -98,13 +101,16 @@ export class SensorsService {
    * - 연결된 화분의 경보 기준으로 OK/DRY/WET 판정해서 함께 저장
    * - 이미 받은 시각(재전송)이나 너무 미래·과거 값은 건너뜀 → 센서는 같은 값을 다시 보내도 안전
    * - 화분의 현재 수분·상태 캐시와 센서의 마지막 수신 시각을 갱신
-   * TODO(2차 작업): 기준을 벗어나면 알림 생성 + 카카오톡 메시지
+   * - 가장 새로운 값이 건조·과습으로 바뀌었으면 알림함에 경보 알림 생성 (moistureAlert)
    */
   async ingest(deviceId: number, readings: SensorReadingsInput): Promise<SensorReadingsResponse> {
     const now = new Date();
     return this.db.transaction(async (em) => {
       const device = await em.findOne(Device, { where: { id: deviceId } });
-      const plant = device?.plantId ? await em.findOne(Plant, { where: { id: device.plantId } }) : null;
+      // 같은 화분에 동시에 측정값이 오면 하나씩 처리 (이전 상태를 같이 읽어 경보가 두 번 생기지 않게)
+      const plant = device?.plantId
+        ? await em.findOne(Plant, { where: { id: device.plantId }, lock: { mode: 'pessimistic_write' } })
+        : null;
       if (!device || !plant) {
         throw new ConflictException({ code: 'SENSOR_NOT_CONNECTED', message: '화분에 연결되지 않은 센서입니다. 센서를 다시 등록해 주세요.' });
       }
@@ -152,6 +158,23 @@ export class SensorsService {
           lastStatus: latest.status,
           lastMeasuredAt: latest.measuredAt,
         });
+
+        // 경보 알림: 가장 새로운 값의 상태가 바뀌었을 때만 (보관했다 보낸 지난 값으로는 만들지 않음)
+        if (latest.status !== 'OK' && latest.status !== plant.lastStatus) {
+          const profile = await em.findOne(UserProfile, { where: { userId: plant.userId } });
+          const alert = moistureAlert(
+            plant.lastStatus,
+            latest.status,
+            latest.moisturePercent,
+            { dry: plant.dryThreshold, wet: plant.wetThreshold },
+            // 프로필은 auth 서버가 가입할 때 만듦. 혹시 없으면 기본값(모두 받기)
+            { notifyDry: profile?.notifyDry ?? true, notifyWet: profile?.notifyWet ?? true },
+          );
+          if (alert) {
+            await em.insert(Notification, { userId: plant.userId, plantId: plant.id, ...alert });
+            // TODO(2차 작업): 카카오톡 메시지 전송에 동의한 사용자에게 같은 내용 발송
+          }
+        }
       }
 
       return { saved: rows.length, skipped: readings.length - rows.length, reportIntervalSec: device.reportIntervalSec };

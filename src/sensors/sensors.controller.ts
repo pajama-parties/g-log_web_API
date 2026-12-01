@@ -67,6 +67,7 @@ export class SensorsController {
       '센서가 한 시간마다 호출합니다. 헤더: `Authorization: Bearer {센서 토큰}`',
       '전송에 실패해서 보관한 값이 있으면 배열에 함께 보냅니다. 이미 받은 시각의 값은 건너뛰므로 같은 값을 다시 보내도 안전합니다.',
       '서버는 화분의 경보 기준으로 적정·건조·과습을 판정해 저장합니다.',
+      '가장 새로운 값이 건조·과습으로 바뀌면(적정→건조, 건조→과습 등) 알림함에 경보 알림을 만듭니다. 같은 상태가 이어지면 다시 만들지 않고, 사용자가 알림 설정에서 끈 종류는 만들지 않습니다.',
     ].join('\n\n'),
   })
   @ApiOkResponse({ description: '저장 결과(한 건짜리 배열)', schema: openApiArray(sensorReadingsResponseSchema) })
