@@ -52,7 +52,9 @@ export class AdvicesController {
     description: [
       '가장 최근 측정값, 경보 기준, 최근 6시간 변화량으로 조언을 만듭니다.',
       '`potId`를 비우면 서버가 가장 급한 화분을 고릅니다 (건조·과습 → 오프라인 → 적정, 같으면 최근에 측정한 화분).',
-      '지금은 규칙 기반 조언이고, 근거(`basis`)는 항상 서버가 실제 값으로 작성합니다.',
+      '조언 문장(`text`)은 Claude가 작성합니다. 보내는 값은 측정값·경보 기준·작물·흙뿐이고, 이름·이메일·화분 이름은 보내지 않습니다.',
+      '서버에 `ANTHROPIC_API_KEY`가 없거나 Claude 호출이 실패하면(시간 초과 20초 등) 규칙 기반 문장으로 저장하므로, 이 API는 Claude 때문에 실패하지 않습니다.',
+      '상태(`tone`)와 근거(`basis`)는 항상 서버가 실제 값으로 정합니다.',
     ].join('\n\n'),
   })
   @ApiCreatedResponse({ description: '만들어진 조언(한 건짜리 배열)', schema: openApiArray(adviceResponseSchema) })

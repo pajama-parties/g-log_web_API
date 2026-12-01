@@ -6,6 +6,7 @@ import { Device } from '../database/schema/entities/service/device.entity.js';
 import { Plant } from '../database/schema/entities/service/plant.entity.js';
 import { SensorReading } from '../database/schema/entities/service/sensor-reading.entity.js';
 import { ruleBasedAdvice, TONE_PRIORITY, type AdviceDraft } from './advice-rules.js';
+import { AdviceWriter } from './advice-writer.js';
 import { ADVICE_TONE_LABELS, type AdviceResponse, type CreateAdviceInput } from './advices.schemas.js';
 
 /** 조언 기록에 보여 줄 최대 개수 (최신순) */
@@ -32,7 +33,10 @@ function toResponse(a: Advice, potName: string): AdviceResponse {
 
 @Injectable()
 export class AdvicesService {
-  constructor(@InjectDataSource() private readonly db: DataSource) {}
+  constructor(
+    @InjectDataSource() private readonly db: DataSource,
+    private readonly writer: AdviceWriter,
+  ) {}
 
   /** 내 조언 최신순. 화분을 삭제했어도 이름을 그대로 보여 줌 */
   async list(userId: number): Promise<AdviceResponse[]> {
@@ -53,7 +57,7 @@ export class AdvicesService {
 
   /**
    * 최근 측정값으로 새 조언 생성.
-   * TODO(LLM 연동): 문장(text)만 LLM으로 만들고, 실패하면 지금의 규칙 기반 문장을 그대로 저장. basis는 계속 서버가 작성
+   * 상태·근거는 규칙으로 정하고, 문장(text)만 Claude가 다시 씀. 실패하면 규칙 기반 문장을 그대로 저장 (AdviceWriter)
    */
   async create(userId: number, input: CreateAdviceInput): Promise<AdviceResponse> {
     const now = new Date();
@@ -70,6 +74,13 @@ export class AdvicesService {
         TONE_PRIORITY[a.draft.tone] - TONE_PRIORITY[b.draft.tone] || b.plant.lastMeasuredAt.getTime() - a.plant.lastMeasuredAt.getTime(),
     );
     const { plant, draft } = drafts[0];
+    const { text } = await this.writer.write({
+      plantType: plant.plantType,
+      soil: plant.soil,
+      dryThreshold: plant.dryThreshold,
+      wetThreshold: plant.wetThreshold,
+      draft,
+    });
 
     const saved = await this.db.getRepository(Advice).save(
       this.db.getRepository(Advice).create({
@@ -77,7 +88,7 @@ export class AdvicesService {
         plantId: plant.id,
         tone: draft.tone,
         moisture: draft.moisture,
-        content: draft.text,
+        content: text,
         basis: draft.basis,
       }),
     );
