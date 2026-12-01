@@ -6,6 +6,19 @@ export type PotStatus = (typeof POT_STATUSES)[number];
 
 const isoDateTime = z.iso.datetime();
 
+/** 화분 이미지 모달에서 고를 수 있는 아이콘 (g-log_design pot-detail.js) */
+export const POT_ICONS = ['plant', 'drop'] as const;
+
+/** 스웨거 components.schemas.PotVisual. 사진이 있으면 화면은 사진을, 없으면 아이콘+배경색을 보여 줌 */
+export const potVisualSchema = z
+  .object({
+    icon: z.string().meta({ example: 'plant' }),
+    color: z.string().meta({ example: '#2b8555' }),
+    photo: z.string().nullable().meta({ description: '올린 사진 주소 (/api/uploads/pots/...). 없으면 null', example: null }),
+  })
+  .meta({ id: 'PotVisual' });
+export type PotVisual = z.infer<typeof potVisualSchema>;
+
 /** 스웨거 components.schemas.Pot (응답). GET /pots, GET /pots/{potId}, POST·PATCH 응답 공통 */
 export const potResponseSchema = z
   .object({
@@ -30,11 +43,7 @@ export const potResponseSchema = z
       })
       .nullable()
       .meta({ description: '물 준 기록이 없으면 null' }),
-    visual: z.object({
-      icon: z.string().meta({ example: 'plant' }),
-      color: z.string().meta({ example: '#304d42' }),
-      photo: z.string().nullable(),
-    }),
+    visual: potVisualSchema,
   })
   .meta({ id: 'Pot' });
 export type PotResponse = z.infer<typeof potResponseSchema>;
@@ -97,3 +106,20 @@ export const potIdSchema = z.coerce
   .number({ error: 'potId는 숫자여야 합니다.' })
   .int({ error: 'potId는 정수여야 합니다.' })
   .positive({ error: 'potId는 1 이상이어야 합니다.' });
+
+/** multipart 필드는 문자열로 오므로 빈 값은 '보내지 않음'으로 봄 */
+const emptyToUndefined = (v: unknown) => (v === '' ? undefined : v);
+
+/** PUT /pots/{potId}/visual (multipart). 사진 파일은 photo 필드로 따로 받음 (커뮤니티 글쓰기처럼 모르는 필드는 무시) */
+export const updateVisualSchema = z.object({
+  icon: z.preprocess(emptyToUndefined, z.enum(POT_ICONS, { error: `icon은 ${POT_ICONS.join(', ')} 중 하나입니다.` }).optional()),
+  color: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/, { error: "color는 '#2b8555'처럼 # 뒤에 16진수 6자리입니다." })
+      .transform((c) => c.toLowerCase())
+      .optional(),
+  ),
+});
+export type UpdateVisualInput = z.infer<typeof updateVisualSchema>;

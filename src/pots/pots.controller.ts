@@ -1,8 +1,11 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { CurrentUser } from '@nestjs/authentication';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
   ApiCookieAuth,
   ApiCreatedResponse,
   ApiNoContentResponse,
@@ -10,26 +13,33 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiParam,
+  ApiPayloadTooLargeResponse,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { ACCESS_COOKIE } from '../auth/auth.constants.js';
 import { errorSchema, openApiArray, openApiSchema } from '../common/openapi.js';
+import { MAX_PHOTO_BYTES, type UploadedPhoto } from '../community/photo-storage.js';
 import type { User } from '../database/schema/entities/auth/user.entity.js';
 import {
   connectionResponseSchema,
   createPotResponseSchema,
   createPotSchema,
   pairingCodeResponseSchema,
+  POT_ICONS,
   potIdSchema,
   potResponseSchema,
+  potVisualSchema,
   updatePotSchema,
+  updateVisualSchema,
   type ConnectionResponse,
   type CreatePotInput,
   type CreatePotResponse,
   type PairingCodeResponse,
   type PotResponse,
+  type PotVisual,
   type UpdatePotInput,
+  type UpdateVisualInput,
 } from './pots.schemas.js';
 import { PotsService } from './pots.service.js';
 
@@ -90,6 +100,42 @@ export class PotsController {
     @Body({ schema: updatePotSchema }) body: UpdatePotInput,
   ): Promise<PotResponse[]> {
     return [await this.pots.update(user.id, potId, body)];
+  }
+
+  @Put(':potId/visual')
+  @potIdParam
+  @UseInterceptors(FileInterceptor('photo', { limits: { fileSize: MAX_PHOTO_BYTES, files: 1 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        icon: { type: 'string', enum: [...POT_ICONS], description: '보내지 않으면 지금 값 유지' },
+        color: { type: 'string', example: '#2b8555', description: '#RRGGBB. 보내지 않으면 지금 값 유지' },
+        photo: { type: 'string', format: 'binary', description: 'jpg·png·gif·webp, 5MB 이하. 보내지 않으면 사진을 지움' },
+      },
+    },
+  })
+  @ApiOperation({
+    summary: '화분 이미지 저장',
+    description: [
+      '화분 이미지 모달의 "적용하기"에서 `multipart/form-data`로 보냅니다.',
+      '- 사진을 올리면 사진으로 바꿉니다. 사진은 서버의 업로드 폴더에 저장되고 `/api/uploads/pots/...` 주소로 보입니다.',
+      '- `photo` 없이 보내면 사진을 지우고 아이콘·배경색으로 보여 줍니다. (모달에서 아이콘·색을 고르면 사진이 빠지는 것과 같습니다.)',
+      '- 이전 사진 파일은 서버에서 지웁니다.',
+    ].join('\n\n'),
+  })
+  @ApiOkResponse({ description: '저장된 이미지 설정(한 건짜리 배열)', schema: openApiArray(potVisualSchema) })
+  @ApiBadRequestResponse({ description: '모르는 아이콘, #RRGGBB가 아닌 색, 이미지가 아닌 파일 (INVALID_PHOTO)' })
+  @ApiPayloadTooLargeResponse({ description: '사진이 5MB를 넘음' })
+  @notFound
+  async updateVisual(
+    @CurrentUser() user: User,
+    @Param('potId', { schema: potIdSchema }) potId: number,
+    @Body({ schema: updateVisualSchema }) body: UpdateVisualInput,
+    @UploadedFile() photo: UploadedPhoto | undefined,
+  ): Promise<PotVisual[]> {
+    return [await this.pots.updateVisual(user.id, potId, body, photo)];
   }
 
   @Get(':potId/connection')
