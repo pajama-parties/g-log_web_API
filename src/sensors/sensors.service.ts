@@ -172,7 +172,6 @@ export class SensorsService {
           );
           if (alert) {
             await em.insert(Notification, { userId: plant.userId, plantId: plant.id, ...alert });
-            // TODO(2차 작업): 카카오톡 메시지 전송에 동의한 사용자에게 같은 내용 발송
           }
         }
       }
