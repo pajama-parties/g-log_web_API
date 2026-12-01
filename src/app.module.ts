@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { createObserveModule } from '@nestjs/observe';
+import { ScheduleModule } from '@nestjs/schedule';
 import { AdvicesModule } from './advices/advices.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { CommunityModule } from './community/community.module.js';
@@ -18,6 +19,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     ConfigModule.forRoot({ isGlobal: true }), // API/.env
     DatabaseModule, // PostgreSQL (auth, service 스키마)
     AuthModule, // 전역 로그인 가드
+    ScheduleModule.forRoot(), // 주기 작업 (오프라인 판정 등)
     // 기능 모듈 (feature/* 브랜치에서 추가)
     SensorsModule, // /api/sensors (센서 하드웨어용, 센서 토큰 인증)
     PotsModule, // /api/pots
